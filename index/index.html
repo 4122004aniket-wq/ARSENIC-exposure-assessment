@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arsenicosis Assessment Tool</title>
+
+  <!-- Tailwind CSS -->
+  <script src="[cdn.tailwindcss.com](https://cdn.tailwindcss.com)"></script>
+
+  <!-- TensorFlow.js and Teachable Machine image library -->
+  <script src="[cdn.jsdelivr.net](https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest)"></script>
+  <script src="[cdn.jsdelivr.net](https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest)"></script>
+</head>
+
+<body class="bg-gray-50 text-gray-800 flex flex-col min-h-screen">
+  <header class="bg-blue-600 text-white py-4 shadow">
+    <h1 class="text-center text-2xl font-semibold">Chronic Arsenic Exposure Assessment</h1>
+    <p class="text-center text-sm">West Bengal Research Tool</p>
+  </header>
+
+  <main class="flex-grow p-4 max-w-xl mx-auto">
+    <div class="bg-white rounded-lg shadow p-6 text-center">
+      <p class="mb-4 text-gray-600">Upload a photo or capture one using your camera. Ensure clear visibility of your palm or sole.</p>
+
+      <!-- Image input controls -->
+      <div class="flex flex-col sm:flex-row justify-center gap-4 mb-4">
+        <label class="block">
+          <input type="file" accept="image/*" capture="environment" id="fileInput" class="hidden" onchange="loadImage(event)">
+          <span class="cursor-pointer bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded">Upload Photo</span>
+        </label>
+        <button onclick="toggleCamera()" id="cameraToggle" class="bg-green-600 hover:bg-green-700 text-white py-2 px-4 rounded">
+          Use Camera
+        </button>
+      </div>
+
+      <!-- Camera preview -->
+      <div class="relative flex justify-center">
+        <video id="video" autoplay playsinline class="hidden rounded border border-gray-200"></video>
+        <canvas id="canvas" class="hidden rounded border border-gray-200"></canvas>
+      </div>
+
+      <!-- Capture and Analyze buttons -->
+      <div class="mt-4">
+        <button id="captureButton" onclick="capturePhoto()" class="hidden bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded">
+          Capture & Analyze
+        </button>
+        <button id="analyzeButton" onclick="predict()" class="hidden bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded">
+          Analyze Uploaded Image
+        </button>
+      </div>
+
+      <!-- Result -->
+      <div id="result" class="mt-6 text-lg font-medium text-gray-700"></div>
+    </div>
+  </main>
+
+  <footer class="bg-gray-100 text-center text-xs text-gray-500 py-4 border-t">
+    <p><strong>Research Disclaimer:</strong> This tool is for research and assessment support only. It is not a substitute for professional medical diagnosis or advice.</p>
+  </footer>
+
+  <script>
+    const modelURL = "[teachablemachine.withgoogle.com](https://teachablemachine.withgoogle.com/models/DdAoVU8ip/)";
+    let model, maxPredictions;
+    let videoStream = null;
+    let imageElement = null;
+
+    async function initModel() {
+      const modelURL_path = modelURL + "model.json";
+      const metadataURL = modelURL + "metadata.json";
+      model = await tmImage.load(modelURL_path, metadataURL);
+      maxPredictions = model.getTotalClasses();
+    }
+
+    // Initialize model on load
+    window.onload = initModel;
+
+    // Toggle between camera mode and upload mode
+    async function toggleCamera() {
+      const video = document.getElementById("video");
+      const canvas = document.getElementById("canvas");
+      const fileInput = document.getElementById("fileInput");
+      const captureButton = document.getElementById("captureButton");
+      const analyzeButton = document.getElementById("analyzeButton");
+      const toggleBtn = document.getElementById("cameraToggle");
+
+      if (video.classList.contains("hidden")) {
+        try {
+          videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+          video.srcObject = videoStream;
+          video.classList.remove("hidden");
+          captureButton.classList.remove("hidden");
+          fileInput.disabled = true;
+          toggleBtn.textContent = "Stop Camera";
+          analyzeButton.classList.add("hidden");
+        } catch (err) {
+          alert("Unable to access camera: " + err.message);
+        }
+      } else {
+        if (videoStream) {
+          videoStream.getTracks().forEach(track => track.stop());
+        }
+        video.classList.add("hidden");
+        captureButton.classList.add("hidden");
+        fileInput.disabled = false;
+        toggleBtn.textContent = "Use Camera";
+      }
+    }
+
+    // Capture image from camera
+    function capturePhoto() {
+      const video = document.getElementById("video");
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.classList.remove("hidden");
+      predict(canvas);
+    }
+
+    // Load image from file input
+    function loadImage(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.getElementById("canvas");
+        const ctx = canvas.getContext("2d");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+        canvas.classList.remove("hidden");
+        document.getElementById("analyzeButton").classList.remove("hidden");
+      };
+      img.src = URL.createObjectURL(file);
+      imageElement = img;
+    }
+
+    async function predict(inputCanvas = null) {
+      const resultDiv = document.getElementById("result");
+      resultDiv.textContent = "Analyzing...";
+
+      let prediction;
+      if (inputCanvas) {
+        prediction = await model.predict(inputCanvas);
+      } else if (imageElement) {
+        prediction = await model.predict(imageElement);
+      } else {
+        resultDiv.textContent = "Please upload or capture an image first.";
+        return;
+      }
+
+      // Find the arsenicosis probability (assuming class 0 or 1)
+      let arsenicProb = 0;
+      prediction.forEach(p => {
+        if (p.className.toLowerCase().includes("arsenic") || p.className.toLowerCase().includes("arsenicosis")) {
+          arsenicProb = p.probability * 100;
+        }
+      });
+
+      resultDiv.innerHTML = `🩺 <strong>Arsenicosis Probability:</strong> ${arsenicProb.toFixed(2)}%`;
+    }
+  </script>
+</body>
+</html>
